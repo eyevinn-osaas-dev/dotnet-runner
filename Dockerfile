@@ -16,10 +16,13 @@ COPY scripts/loading-server.js scripts/loading-page.html scripts/error-page.html
 # docker-entrypoint.sh. This is the place the version is pinned in this
 # Dockerfile; bump it here. Installing at build time keeps the config load off
 # the npm registry, which a container start would otherwise hit with a cold
-# cache every time.
+# cache every time. The npm cache is removed in the same RUN: a cached tarball
+# left under /root/.npm/_cacache makes the maker secret scan reject the image.
 ENV OSAAS_CLI_VERSION=4.35.0
 RUN npm install --global --prefix /usr/local --omit=dev --no-audit --no-fund "@osaas/cli@${OSAAS_CLI_VERSION}" \
- && test -x /usr/local/bin/osc
+ && test -x /usr/local/bin/osc \
+ && npm cache clean --force \
+ && rm -rf /root/.npm
 WORKDIR /runner
 COPY scripts/docker-entrypoint.sh ./
 RUN chmod +x /runner/docker-entrypoint.sh
