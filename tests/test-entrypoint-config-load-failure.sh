@@ -6,7 +6,7 @@
 # "END config-load" markers).
 #
 # The real block is extracted from the entrypoint and run under `set -e`
-# (as in the entrypoint) with stub `npx`, `timeout`, `sleep`, `node` and
+# (as in the entrypoint) with stub `osc`, `timeout`, `sleep`, `node` and
 # `exec` so nothing is re-implemented in the test. Contract:
 #   - timeout (124), non-zero exit, or non-empty stdout without valid
 #     `export` lines  -> [CONFIG] ERROR + loading-server failed state
@@ -35,10 +35,12 @@ fi
 SB=$(mktemp -d)
 export SB
 mkdir -p "$SB/bin"
-printf '%s\n' "$block" > "$SB/block.sh"
+# The entrypoint calls the CLI by absolute path; point it at the stub.
+printf '%s\n' "$block" | sed "s#/usr/local/bin/osc#$SB/bin/osc#g" > "$SB/block.sh"
+grep -q "$SB/bin/osc" "$SB/block.sh" || { echo "FAIL: CLI call not found in config block"; exit 1; }
 
-# npx stub: n-th call reads call<n>.exit / call<n>.out / call<n>.err
-cat > "$SB/bin/npx" <<'EOF'
+# osc stub: n-th call reads call<n>.exit / call<n>.out / call<n>.err
+cat > "$SB/bin/osc" <<'EOF'
 #!/bin/bash
 n=$(cat "$SB/count" 2>/dev/null || echo 0)
 n=$((n + 1))
@@ -180,6 +182,38 @@ if [ "$CODE" -eq 0 ] && [ "$CALLS" -eq 0 ] && echo "$OUT" | grep -q REACHED_DOCR
 else
   fail "no OSC_ACCESS_TOKEN (code=$CODE calls=$CALLS)"; echo "$OUT"
 fi
+
+# 9b. a CLI killed by SIGTERM (busybox timeout returns the child's own status)
+# ends in the timeout reason and the failed state after the same 3 attempts
+cp "$SB/bin/osc" "$SB/bin/osc_orig"
+cat > "$SB/bin/osc" <<'EOF'
+#!/bin/bash
+n=$(cat "$SB/count" 2>/dev/null || echo 0)
+echo $((n + 1)) > "$SB/count"
+kill -TERM $$
+EOF
+reset
+run
+expect_failed_state "SIGTERM-killed CLI"
+[ "$CALLS" -eq 3 ] && pass "SIGTERM-killed CLI: 3 attempts" || fail "SIGTERM-killed CLI: attempts=$CALLS"
+echo "$OUT" | grep -q 'config-to-env timed out after 60s' && pass "SIGTERM-killed CLI: timeout reason" || fail "SIGTERM-killed CLI: reason missing"
+cp "$SB/bin/osc_orig" "$SB/bin/osc"
+# npm turns SIGTERM into exit 1 and prints its own message
+reset; for i in 1 2 3; do echo 1 > "$SB/call$i.exit"; echo "npm error signal SIGTERM" > "$SB/call$i.err"; done
+run
+expect_failed_state "npm SIGTERM message"
+[ "$CALLS" -eq 3 ] && pass "npm SIGTERM message: 3 attempts" || fail "npm SIGTERM message: attempts=$CALLS"
+echo "$OUT" | grep -q 'config-to-env timed out after 60s' && pass "npm SIGTERM message: timeout reason" || fail "npm SIGTERM message: reason missing"
+
+# 9c. the CLI comes from the image: no npx and no @latest in the entrypoint or any Dockerfile
+if grep -v '^[[:space:]]*#' "$ENTRYPOINT" Dockerfile* | grep -q 'npx\|@latest'; then
+  fail "npx or @latest still referenced in entrypoint/Dockerfile"
+else
+  pass "no npx and no @latest in entrypoint/Dockerfile"
+fi
+for df in Dockerfile*; do
+  grep -q 'npm install --global.*"@osaas/cli@${OSAAS_CLI_VERSION}"' "$df" && pass "$df installs the CLI from OSAAS_CLI_VERSION" || fail "$df does not install the CLI from OSAAS_CLI_VERSION"
+done
 
 # 10. entrypoint documents the set -e / command substitution trap
 if grep -q 'set -e' "$ENTRYPOINT" && echo "$block" | grep -q '|| x=""'; then

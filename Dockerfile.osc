@@ -12,9 +12,14 @@ COPY --from=sdk-stage /usr/share/dotnet /usr/share/dotnet
 ENV PATH="/usr/share/dotnet:${PATH}"
 ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
 COPY scripts/loading-server.js scripts/loading-page.html scripts/error-page.html /runner/
-# Version of @osaas/cli that docker-entrypoint.sh runs via npx. This is the
-# single place the version is pinned; bump it here.
+# Version of @osaas/cli that is installed into the image below and run by
+# docker-entrypoint.sh. This is the place the version is pinned in this
+# Dockerfile; bump it here. Installing at build time keeps the config load off
+# the npm registry, which a container start would otherwise hit with a cold
+# cache every time.
 ENV OSAAS_CLI_VERSION=4.35.0
+RUN npm install --global --prefix /usr/local --omit=dev --no-audit --no-fund "@osaas/cli@${OSAAS_CLI_VERSION}" \
+ && test -x /usr/local/bin/osc
 WORKDIR /runner
 COPY scripts/docker-entrypoint.sh ./
 RUN chmod +x /runner/docker-entrypoint.sh

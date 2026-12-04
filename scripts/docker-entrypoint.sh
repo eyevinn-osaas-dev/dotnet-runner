@@ -216,13 +216,15 @@ if [[ -n "$OSC_ACCESS_TOKEN" && -n "$CONFIG_SVC" ]]; then
   while true; do
     config_failed=0
     valid_exports=""
-    if config_env_output=$(OSC_ACCESS_TOKEN="${config_access_token:-$OSC_ACCESS_TOKEN}" timeout 60s npx -y "@osaas/cli@${OSAAS_CLI_VERSION:?OSAAS_CLI_VERSION must be set (pinned in the Dockerfile)}" web config-to-env ${OSC_ENV:+--env "$OSC_ENV"} "$CONFIG_SVC" 2>"$config_err_file"); then
+    if config_env_output=$(OSC_ACCESS_TOKEN="${config_access_token:-$OSC_ACCESS_TOKEN}" timeout 60s /usr/local/bin/osc web config-to-env ${OSC_ENV:+--env "$OSC_ENV"} "$CONFIG_SVC" 2>"$config_err_file"); then
       config_exit=0
     else
       config_exit=$?
     fi
     config_err_output=$(cat "$config_err_file") || config_err_output=""
-    if [ $config_exit -eq 124 ]; then
+    # busybox timeout returns the command's own status instead of 124, so a CLI
+    # that the timeout killed shows up as 143 (128+15) or as an npm SIGTERM message.
+    if [ $config_exit -eq 124 ] || [ $config_exit -eq 143 ] || echo "$config_err_output" | grep -q "signal SIGTERM"; then
       config_failed=1
       config_fail_reason="config-to-env timed out after 60s"
     elif [ $config_exit -ne 0 ]; then
