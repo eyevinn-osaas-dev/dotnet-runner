@@ -5,14 +5,15 @@
 # (between "BEGIN runner-refresh" and "END runner-refresh"), run together with
 # the real config-load block so the token that config-to-env sees is observable.
 #
-# Contract (Stage 1):
+# Contract (Stage 2):
 #   - the exchange POSTs {"token": "<orig>"} from a 0600 file, never in argv
 #   - on 200 with a non-empty .token, config-to-env authenticates with the
-#     fresh token, while the app-visible OSC_ACCESS_TOKEN stays unchanged and
+#     fresh token, the app-visible OSC_ACCESS_TOKEN is the fresh token and
 #     OSC_REFRESH_TOKEN is the original
 #   - every failure (401, 5xx, empty/unparsable token, no HTTP code, jq exit
 #     127) keeps the original token for config-to-env and prints a [CONFIG]
 #     warning; nothing is silent
+#   - on every failure the app-visible OSC_ACCESS_TOKEN is the original
 
 ENTRYPOINT="scripts/docker-entrypoint.sh"
 PASS=0
@@ -117,13 +118,13 @@ run() { # JQ_VARIANT defaults to jq-real
 cli_token() { head -1 "$SB/cli_token" 2>/dev/null; }
 count() { printf '%s\n' "$OUT" | grep -c -- "$1"; }
 
-# --- success: fresh token reaches config-to-env, app keeps the original ---
+# --- success: fresh token reaches config-to-env and the app ---
 reset
 printf '{"token":"fresh.pat.tok","expiresIn":3600}' > "$SB/curl1.out"
 echo 200 > "$SB/curl1.code"
 run
 check "200: config-to-env uses the fresh token" "$(cli_token)" "fresh.pat.tok"
-check "200: app OSC_ACCESS_TOKEN unchanged" "$(count 'APP_OSC_ACCESS_TOKEN=orig.refresh.tok')" "1"
+check "200: app OSC_ACCESS_TOKEN is the fresh token" "$(count 'APP_OSC_ACCESS_TOKEN=fresh.pat.tok')" "1"
 check "200: OSC_REFRESH_TOKEN is the original" "$(count 'APP_OSC_REFRESH_TOKEN=orig.refresh.tok')" "1"
 check "200: refreshed log line" "$(count 'Refreshed access token via runner refresh token')" "1"
 check "200: config still loaded" "$(count 'Loaded 1 environment variable')" "1"
@@ -153,6 +154,7 @@ for body in '{}' '{"token":""}' 'not json'; do
   run
   check "200 body '$body': original token used" "$(cli_token)" "orig.refresh.tok"
   check "200 body '$body': warning printed" "$(count 'WARNING: runner token exchange failed')" "1"
+  check "200 body '$body': app token is the original" "$(count 'APP_OSC_ACCESS_TOKEN=orig.refresh.tok')" "1"
   check "200 body '$body': OSC_REFRESH_TOKEN set" "$(count 'APP_OSC_REFRESH_TOKEN=orig.refresh.tok')" "1"
 done
 
@@ -164,6 +166,7 @@ for code in refresh_token_expired refresh_token_revoked; do
   run
   check "401 $code: original token used" "$(cli_token)" "orig.refresh.tok"
   check "401 $code: warning names the code" "$(count "WARNING: runner refresh token is $code")" "1"
+  check "401 $code: app token is the original" "$(count 'APP_OSC_ACCESS_TOKEN=orig.refresh.tok')" "1"
   check "401 $code: no retry" "$(cat "$SB/curlcount")" "1"
   check "401 $code: OSC_REFRESH_TOKEN not set" "$(count 'APP_OSC_REFRESH_TOKEN=unset')" "1"
 done
@@ -172,6 +175,7 @@ printf '{"code":"refresh_token_invalid"}' > "$SB/curl1.out"
 echo 401 > "$SB/curl1.code"
 run
 check "401 invalid: original token used" "$(cli_token)" "orig.refresh.tok"
+check "401 invalid: app token is the original" "$(count 'APP_OSC_ACCESS_TOKEN=orig.refresh.tok')" "1"
 check "401 invalid: warning printed" "$(count 'is not a runner refresh token, exchange skipped')" "1"
 check "401 invalid: OSC_REFRESH_TOKEN not set" "$(count 'APP_OSC_REFRESH_TOKEN=unset')" "1"
 
@@ -181,6 +185,7 @@ for i in 1 2 3; do echo 500 > "$SB/curl$i.code"; done
 run
 check "500x3: three attempts" "$(cat "$SB/curlcount")" "3"
 check "500x3: original token used" "$(cli_token)" "orig.refresh.tok"
+check "500x3: app token is the original" "$(count 'APP_OSC_ACCESS_TOKEN=orig.refresh.tok')" "1"
 check "500x3: warning printed" "$(count "WARNING: runner token exchange failed (HTTP '500')")" "1"
 
 # --- curl timeout / no HTTP code ---
@@ -189,6 +194,7 @@ for i in 1 2 3; do echo 28 > "$SB/curl$i.exit"; done
 run
 check "timeout: three attempts" "$(cat "$SB/curlcount")" "3"
 check "timeout: original token used" "$(cli_token)" "orig.refresh.tok"
+check "timeout: app token is the original" "$(count 'APP_OSC_ACCESS_TOKEN=orig.refresh.tok')" "1"
 check "timeout: warning printed" "$(count "WARNING: runner token exchange failed (HTTP '')")" "1"
 check "timeout: config still loaded" "$(count 'Loaded 1 environment variable')" "1"
 
@@ -199,6 +205,7 @@ printf '{"token":"fresh2"}' > "$SB/curl2.out"
 echo 200 > "$SB/curl2.code"
 run
 check "503 then 200: fresh token used" "$(cli_token)" "fresh2"
+check "503 then 200: app OSC_ACCESS_TOKEN is fresh2" "$(count 'APP_OSC_ACCESS_TOKEN=fresh2')" "1"
 
 # --- gate: no OSC_ENV or no token -> block skipped ---
 reset

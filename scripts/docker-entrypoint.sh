@@ -134,9 +134,10 @@ fi
 
 # BEGIN runner-refresh
 # Exchange the long-lived runner refresh token for a fresh 1h access token.
-# The fresh token is used ONLY for config-to-env (via the non-exported
-# config_access_token). The app keeps its OSC_ACCESS_TOKEN unchanged and
-# additionally receives the original token as OSC_REFRESH_TOKEN.
+# On success the app receives the fresh 1h PAT as OSC_ACCESS_TOKEN and the
+# original token as OSC_REFRESH_TOKEN; config-to-env authenticates with the
+# fresh PAT too (config_access_token itself stays unexported). On every
+# failure path the app keeps the original OSC_ACCESS_TOKEN.
 config_access_token=""
 if [[ -n "${OSC_ACCESS_TOKEN:-}" && -n "${OSC_ENV:-}" ]]; then
   refresh_http=""
@@ -191,6 +192,11 @@ if [[ -n "${OSC_ACCESS_TOKEN:-}" && -n "${OSC_ENV:-}" ]]; then
   fi
   if [ "$refresh_skip_export" -eq 0 ]; then
     export OSC_REFRESH_TOKEN="$OSC_ACCESS_TOKEN"
+  fi
+  # Must come after the OSC_REFRESH_TOKEN export above, which captures the
+  # original token.
+  if [ "$refresh_ok" -eq 1 ]; then
+    export OSC_ACCESS_TOKEN="$config_access_token"
   fi
 fi
 # END runner-refresh

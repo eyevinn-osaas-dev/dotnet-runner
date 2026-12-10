@@ -17,13 +17,13 @@ A container runner for .NET applications on [Open Source Cloud (OSC)](https://ww
 | `OSC_BUILD_CMD` | No | Override the default build command. Replaces the auto-detected `dotnet publish` invocation. |
 | `OSC_ENTRY` | No | Override the entry DLL filename inside `/app/published/`. For example, `MyApp.dll`. Without this, the runner auto-detects the first `.dll` in the publish output. |
 | `CONFIG_SVC` | No | Name of an OSC app-config-svc instance to load environment variables from. |
-| `OSC_ACCESS_TOKEN` | No | OSC personal access token. Required when `CONFIG_SVC` is set. |
+| `OSC_ACCESS_TOKEN` | No | OSC personal access token. Required when `CONFIG_SVC` is set. When the runner is started with a runner refresh token, your app receives a 1 hour PAT here, renewed with `OSC_REFRESH_TOKEN` (see below). If the exchange fails, it keeps the original token. |
 | `OSC_REFRESH_TOKEN` | Set by the runner | Set to the original `OSC_ACCESS_TOKEN` when the runner is started with a runner refresh token. Exchange it for a fresh 1 hour token at runtime (see below). Not set when the token is rejected as expired, revoked or not a runner refresh token. |
 | `CONFIG_API_KEY` | No | API key for encrypted parameter store. When set alongside `OSC_ACCESS_TOKEN` and `CONFIG_SVC`, secret parameters are decrypted before being injected as environment variables. |
 
 ### Renewing the access token
 
-When `OSC_ACCESS_TOKEN` and `OSC_ENV` are set, the runner exchanges the token for a fresh 1 hour token at startup and `config-to-env` authenticates with it. Your app still sees the original `OSC_ACCESS_TOKEN`. To get a fresh token from inside your app, post `OSC_REFRESH_TOKEN` to the token service:
+When `OSC_ACCESS_TOKEN` and `OSC_ENV` are set, the runner exchanges the token for a fresh 1 hour token at startup. `config-to-env` authenticates with it and your app receives it as `OSC_ACCESS_TOKEN`; the original token is kept in `OSC_REFRESH_TOKEN`. When the exchange fails, your app keeps the original `OSC_ACCESS_TOKEN`. To get a fresh token from inside your app, post `OSC_REFRESH_TOKEN` to the token service:
 
 ```csharp
 var env = Environment.GetEnvironmentVariable("OSC_ENV") ?? "prod";
