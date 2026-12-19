@@ -1,6 +1,6 @@
 # dotnet-runner
 
-A container runner for .NET applications on [Open Source Cloud (OSC)](https://www.osaas.io). It clones your repository, builds the .NET project, and runs it on port 8080, showing a loading page while the build is in progress.
+A container runner for .NET applications on [Open Source Cloud (OSC)](https://www.liivo.ai/). It clones your repository, builds the .NET project, and runs it on port 8080, showing a loading page while the build is in progress.
 
 ## Supported .NET Versions
 
